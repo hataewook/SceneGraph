@@ -21,49 +21,51 @@ def grpc_tools_include() -> Path | None:
     return Path(grpc_tools.__file__).resolve().parent / "_proto"
 
 
-def build_command(out_dir: Path, languages: list[str]) -> list[str]:
-    protoc = shutil.which("protoc")
+def build_command(out_dir: Path, language: str) -> list[str]:
     include_args = ["-I", str(PROTO_DIR)]
-    include_dir = grpc_tools_include()
-    if include_dir is not None:
-        include_args.extend(["-I", str(include_dir)])
+    grpc_include = grpc_tools_include()
+    if grpc_include is not None:
+        include_args.extend(["-I", str(grpc_include)])
 
-    protoc_only_languages = {"cpp", "csharp"}
-    requested_protoc_only_languages = protoc_only_languages.intersection(languages)
-    if requested_protoc_only_languages and protoc is None:
-        language_list = ", ".join(sorted(requested_protoc_only_languages))
-        raise RuntimeError(
-            f"{language_list} generation requires the protoc compiler. "
-            "grpcio-tools can generate Python bindings, but it does not "
-            "provide the C++ or C# generators. Install protoc, or run with "
-            "`--language python`."
-        )
-
-    if protoc:
-        command = [protoc]
-    else:
-        if include_dir is None:
+    # Python bindings are generated through grpc_tools.protoc so the gencode
+    # version always matches the `protobuf` runtime that grpcio-tools pins.
+    # Using a system protoc (e.g. brew's) can produce gencode newer than the
+    # installed runtime and trigger ValidateProtobufRuntimeVersion at import.
+    # C++ and C# generators are not bundled with grpcio-tools, so they fall
+    # back to system protoc.
+    if language == "python":
+        if grpc_include is None:
             raise RuntimeError(
-                "Could not find protoc or grpc_tools. Install protoc, or run "
+                "Python generation requires grpcio-tools. Install it with "
                 "`python -m pip install grpcio-tools`."
             )
-        command = [sys.executable, "-m", "grpc_tools.protoc"]
+        compiler = [sys.executable, "-m", "grpc_tools.protoc"]
+    else:
+        protoc = shutil.which("protoc")
+        if protoc is None:
+            raise RuntimeError(
+                f"{language} generation requires the protoc compiler. "
+                "grpcio-tools does not ship a C++ or C# generator. Install "
+                "protoc, or run with `--language python`."
+            )
+        compiler = [protoc]
 
-    for language in languages:
-        language_out = out_dir / language
-        language_out.mkdir(parents=True, exist_ok=True)
+    language_out = out_dir / language
+    language_out.mkdir(parents=True, exist_ok=True)
 
-        if language == "python":
-            include_args.append(f"--python_out={language_out}")
-        elif language == "cpp":
-            include_args.append(f"--cpp_out={language_out}")
-        elif language == "csharp":
-            include_args.append(f"--csharp_out={language_out}")
-            include_args.append("--csharp_opt=file_extension=.g.cs")
-        else:
-            raise ValueError(f"Unsupported language: {language}")
+    if language == "python":
+        out_args = [f"--python_out={language_out}"]
+    elif language == "cpp":
+        out_args = [f"--cpp_out={language_out}"]
+    elif language == "csharp":
+        out_args = [
+            f"--csharp_out={language_out}",
+            "--csharp_opt=file_extension=.g.cs",
+        ]
+    else:
+        raise ValueError(f"Unsupported language: {language}")
 
-    return command + include_args + [str(PROTO_FILE)]
+    return compiler + include_args + out_args + [str(PROTO_FILE)]
 
 
 def main() -> int:
@@ -84,9 +86,11 @@ def main() -> int:
     args = parser.parse_args()
 
     languages = args.languages or ["python", "cpp", "csharp"]
-    command = build_command(args.out.resolve(), languages)
-    print("Running:", " ".join(command))
-    subprocess.run(command, cwd=ROOT, check=True)
+    out_dir = args.out.resolve()
+    for language in languages:
+        command = build_command(out_dir, language)
+        print("Running:", " ".join(command))
+        subprocess.run(command, cwd=ROOT, check=True)
     return 0
 
 
