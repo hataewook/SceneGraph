@@ -10,7 +10,10 @@ if(NOT GENERATED_CPP_DIR)
   message(FATAL_ERROR "Set GENERATED_CPP_DIR to the generated/cpp directory.")
 endif()
 
-find_package(Protobuf REQUIRED)
+find_package(Protobuf CONFIG QUIET)
+if(NOT Protobuf_FOUND)
+  find_package(Protobuf REQUIRED)
+endif()
 
 add_library(scenegraph_proto
   "${GENERATED_CPP_DIR}/scenegraph.pb.cc"
