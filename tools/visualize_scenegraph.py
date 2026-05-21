@@ -44,9 +44,27 @@ NODE_SHAPES = {
 }
 
 
+def _normalize_layer(value: Any) -> Any:
+    if isinstance(value, str) and value.startswith("LAYER_"):
+        return value[len("LAYER_"):].lower()
+    return value
+
+
 def load_scene(path: Path) -> dict[str, Any]:
     with path.open("r", encoding="utf-8") as fp:
-        return json.load(fp)
+        scene = json.load(fp)
+
+    # Proto-JSON encodes the Layer enum as constant names (LAYER_GEOMETRY).
+    # Hand-written JSON uses short names (geometry). Normalize to the short
+    # form so the rest of the visualizer can treat both shapes identically.
+    for node in scene.get("nodes", []):
+        layers = node.get("layers")
+        if isinstance(layers, list):
+            node["layers"] = [_normalize_layer(layer) for layer in layers]
+    for edge in scene.get("edges", []):
+        if "layer" in edge:
+            edge["layer"] = _normalize_layer(edge["layer"])
+    return scene
 
 
 def to_elements(scene: dict[str, Any]) -> list[dict[str, Any]]:
