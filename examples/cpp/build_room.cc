@@ -102,9 +102,12 @@ sg::SceneGraph BuildScene() {
   scene.set_version("0.1.0");
 
   auto* metadata = scene.mutable_metadata();
-  metadata->set_name("C++ room example");
-  metadata->set_description("A small scene built through C++ helper functions.");
+  metadata->set_name("Small room example");
+  metadata->set_description(
+      "A minimal scene showing geometry, functional, semantic, and affordance "
+      "graph layers.");
   metadata->set_author("SceneGraph contributors");
+  metadata->set_created_at("2026-05-06T00:00:00Z");
   metadata->set_units("meter");
   metadata->mutable_coordinate_system()->set_handedness(sg::HANDEDNESS_RIGHT);
   metadata->mutable_coordinate_system()->set_up_axis(sg::AXIS_Y);
@@ -145,6 +148,12 @@ sg::SceneGraph BuildScene() {
         "actor": "human",
         "preconditions": ["door_01.functional.state.locked == false"],
         "effects": ["door_01.functional.state.open = true"]
+      },
+      {
+        "action": "close",
+        "actor": "human",
+        "preconditions": ["door_01.functional.state.open == true"],
+        "effects": ["door_01.functional.state.open = false"]
       }
     ]
   })json"));
@@ -157,7 +166,7 @@ sg::SceneGraph BuildScene() {
       {sg::LAYER_GEOMETRY, sg::LAYER_FUNCTIONAL, sg::LAYER_SEMANTIC, sg::LAYER_AFFORDANCE});
   auto* handle_geometry = handle->mutable_properties()->mutable_geometry();
   SetPose(handle_geometry, "world", 0.35, 1.05, -1.7);
-  SetCylinderPrimitive(handle_geometry, 0.03, 0.16);
+  SetCylinderPrimitive(handle_geometry, 0.03, 0.16, sg::AXIS_UNSPECIFIED);
   handle->mutable_properties()->mutable_semantic()->CopyFrom(StructFromJson(R"json({
     "category": "handle"
   })json"));
@@ -165,12 +174,60 @@ sg::SceneGraph BuildScene() {
     "function": "latch_control"
   })json"));
   handle->mutable_properties()->mutable_affordance()->CopyFrom(StructFromJson(R"json({
-    "affordances": [{ "action": "grasp", "actor": "human" }]
+    "interaction_regions": [
+      { "type": "grasp_region", "shape": "cylinder" }
+    ],
+    "affordances": [
+      { "action": "grasp", "actor": "human" },
+      {
+        "action": "turn",
+        "actor": "human",
+        "effects": ["door_01.functional.state.latched = false"]
+      }
+    ]
+  })json"));
+
+  auto* table = AddNode(
+      &scene,
+      "table_01",
+      "object",
+      "Table",
+      {sg::LAYER_GEOMETRY, sg::LAYER_SEMANTIC, sg::LAYER_AFFORDANCE});
+  auto* table_geometry = table->mutable_properties()->mutable_geometry();
+  SetPose(table_geometry, "world", 0.0, 0.75, 0.0);
+  SetBoxBounds(table_geometry, 1.2, 0.75, 0.8);
+  table->mutable_properties()->mutable_semantic()->CopyFrom(StructFromJson(R"json({
+    "category": "table",
+    "attributes": ["furniture", "horizontal_surface"]
+  })json"));
+  table->mutable_properties()->mutable_affordance()->CopyFrom(StructFromJson(R"json({
+    "affordances": [
+      {
+        "action": "place_object_on",
+        "actor": "human",
+        "interaction_regions": ["tabletop_01"]
+      }
+    ]
+  })json"));
+
+  auto* tabletop = AddNode(
+      &scene,
+      "tabletop_01",
+      "region",
+      "Tabletop",
+      {sg::LAYER_GEOMETRY, sg::LAYER_SEMANTIC, sg::LAYER_AFFORDANCE});
+  SetBoxBounds(tabletop->mutable_properties()->mutable_geometry(), 1.2, 0.04, 0.8);
+  tabletop->mutable_properties()->mutable_semantic()->CopyFrom(StructFromJson(R"json({
+    "category": "support_surface"
+  })json"));
+  tabletop->mutable_properties()->mutable_affordance()->CopyFrom(StructFromJson(R"json({
+    "affordances": [{ "action": "support", "actor": "object" }]
   })json"));
 
   AddEdge(&scene, "edge_room_contains_door", "contains", "room_01", "door_01", sg::LAYER_GEOMETRY);
+  AddEdge(&scene, "edge_room_contains_table", "contains", "room_01", "table_01", sg::LAYER_GEOMETRY);
   AddEdge(&scene, "edge_handle_part_of_door", "part_of", "handle_01", "door_01", sg::LAYER_SEMANTIC);
-  AddEdge(&scene, "edge_handle_controls_door", "controls", "handle_01", "door_01", sg::LAYER_FUNCTIONAL);
+  AddEdge(&scene, "edge_handle_controls_door_latch", "controls", "handle_01", "door_01", sg::LAYER_FUNCTIONAL);
 
   auto* affordance_edge = AddEdge(
       &scene,
@@ -183,8 +240,27 @@ sg::SceneGraph BuildScene() {
     "action": "open"
   })json"));
 
+  AddEdge(&scene, "edge_tabletop_part_of_table", "part_of", "tabletop_01", "table_01", sg::LAYER_SEMANTIC);
+
+  auto* supports_edge = AddEdge(
+      &scene,
+      "edge_tabletop_supports_objects",
+      "supports",
+      "tabletop_01",
+      "table_01",
+      sg::LAYER_AFFORDANCE);
+  supports_edge->mutable_properties()->CopyFrom(StructFromJson(R"json({
+    "action": "place_object_on"
+  })json"));
+
   (*scene.mutable_layers())["geometry"].CopyFrom(StructFromJson(R"json({
     "default_coordinate_space": "world"
+  })json"));
+  (*scene.mutable_layers())["functional"].CopyFrom(StructFromJson(R"json({
+    "state_model": "open_world"
+  })json"));
+  (*scene.mutable_layers())["semantic"].CopyFrom(StructFromJson(R"json({
+    "ontology": "proposal.local"
   })json"));
   (*scene.mutable_layers())["affordance"].CopyFrom(StructFromJson(R"json({
     "actor_model": "human_adult"

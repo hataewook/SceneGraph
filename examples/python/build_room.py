@@ -161,9 +161,13 @@ def add_edge(
 
 def build_scene() -> scenegraph_pb2.SceneGraph:
     scene = scenegraph_pb2.SceneGraph(schema="scenegraph", version="0.1.0")
-    scene.metadata.name = "Python room example"
-    scene.metadata.description = "A small scene built through a friendly Python facade."
+    scene.metadata.name = "Small room example"
+    scene.metadata.description = (
+        "A minimal scene showing geometry, functional, semantic, and affordance "
+        "graph layers."
+    )
     scene.metadata.author = "SceneGraph contributors"
+    scene.metadata.created_at = "2026-05-06T00:00:00Z"
     scene.metadata.units = "meter"
     scene.metadata.coordinate_system.handedness = scenegraph_pb2.HANDEDNESS_RIGHT
     scene.metadata.coordinate_system.up_axis = scenegraph_pb2.AXIS_Y
@@ -195,7 +199,13 @@ def build_scene() -> scenegraph_pb2.SceneGraph:
                     "actor": "human",
                     "preconditions": ["door_01.functional.state.locked == false"],
                     "effects": ["door_01.functional.state.open = true"],
-                }
+                },
+                {
+                    "action": "close",
+                    "actor": "human",
+                    "preconditions": ["door_01.functional.state.open == true"],
+                    "effects": ["door_01.functional.state.open = false"],
+                },
             ]
         },
     )
@@ -207,11 +217,58 @@ def build_scene() -> scenegraph_pb2.SceneGraph:
         name="Door handle",
         geometry_properties=geometry(
             node_pose=pose(frame_id="world", translation=(0.35, 1.05, -1.7)),
-            primitive=cylinder_primitive(radius=0.03, length=0.16),
+            primitive=cylinder_primitive(
+                radius=0.03,
+                length=0.16,
+                axis=scenegraph_pb2.AXIS_UNSPECIFIED,
+            ),
         ),
         semantic={"category": "handle"},
         functional={"function": "latch_control"},
-        affordance={"affordances": [{"action": "grasp", "actor": "human"}]},
+        affordance={
+            "interaction_regions": [
+                {"type": "grasp_region", "shape": "cylinder"},
+            ],
+            "affordances": [
+                {"action": "grasp", "actor": "human"},
+                {
+                    "action": "turn",
+                    "actor": "human",
+                    "effects": ["door_01.functional.state.latched = false"],
+                },
+            ],
+        },
+    )
+
+    add_node(
+        scene,
+        node_id="table_01",
+        node_type="object",
+        name="Table",
+        geometry_properties=geometry(
+            node_pose=pose(frame_id="world", translation=(0.0, 0.75, 0.0)),
+            bounds=box_bounds((1.2, 0.75, 0.8)),
+        ),
+        semantic={"category": "table", "attributes": ["furniture", "horizontal_surface"]},
+        affordance={
+            "affordances": [
+                {
+                    "action": "place_object_on",
+                    "actor": "human",
+                    "interaction_regions": ["tabletop_01"],
+                }
+            ]
+        },
+    )
+
+    add_node(
+        scene,
+        node_id="tabletop_01",
+        node_type="region",
+        name="Tabletop",
+        geometry_properties=geometry(bounds=box_bounds((1.2, 0.04, 0.8))),
+        semantic={"category": "support_surface"},
+        affordance={"affordances": [{"action": "support", "actor": "object"}]},
     )
 
     add_edge(
@@ -224,6 +281,14 @@ def build_scene() -> scenegraph_pb2.SceneGraph:
     )
     add_edge(
         scene,
+        edge_id="edge_room_contains_table",
+        edge_type="contains",
+        source="room_01",
+        target="table_01",
+        layer="geometry",
+    )
+    add_edge(
+        scene,
         edge_id="edge_handle_part_of_door",
         edge_type="part_of",
         source="handle_01",
@@ -232,7 +297,7 @@ def build_scene() -> scenegraph_pb2.SceneGraph:
     )
     add_edge(
         scene,
-        edge_id="edge_handle_controls_door",
+        edge_id="edge_handle_controls_door_latch",
         edge_type="controls",
         source="handle_01",
         target="door_01",
@@ -247,8 +312,27 @@ def build_scene() -> scenegraph_pb2.SceneGraph:
         layer="affordance",
         properties={"action": "open"},
     )
+    add_edge(
+        scene,
+        edge_id="edge_tabletop_part_of_table",
+        edge_type="part_of",
+        source="tabletop_01",
+        target="table_01",
+        layer="semantic",
+    )
+    add_edge(
+        scene,
+        edge_id="edge_tabletop_supports_objects",
+        edge_type="supports",
+        source="tabletop_01",
+        target="table_01",
+        layer="affordance",
+        properties={"action": "place_object_on"},
+    )
 
     scene.layers["geometry"].CopyFrom(to_struct({"default_coordinate_space": "world"}))
+    scene.layers["functional"].CopyFrom(to_struct({"state_model": "open_world"}))
+    scene.layers["semantic"].CopyFrom(to_struct({"ontology": "proposal.local"}))
     scene.layers["affordance"].CopyFrom(to_struct({"actor_model": "human_adult"}))
     return scene
 

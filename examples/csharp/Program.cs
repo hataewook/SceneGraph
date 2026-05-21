@@ -118,9 +118,10 @@ static Sg.SceneGraph BuildScene()
         Version = "0.1.0",
         Metadata = new Sg.Metadata
         {
-            Name = "C# room example",
-            Description = "A small scene built through C# helper functions.",
+            Name = "Small room example",
+            Description = "A minimal scene showing geometry, functional, semantic, and affordance graph layers.",
             Author = "SceneGraph contributors",
+            CreatedAt = "2026-05-06T00:00:00Z",
             Units = "meter",
             CoordinateSystem = new Sg.CoordinateSystem
             {
@@ -176,6 +177,12 @@ static Sg.SceneGraph BuildScene()
               "actor": "human",
               "preconditions": ["door_01.functional.state.locked == false"],
               "effects": ["door_01.functional.state.open = true"]
+            },
+            {
+              "action": "close",
+              "actor": "human",
+              "preconditions": ["door_01.functional.state.open == true"],
+              "effects": ["door_01.functional.state.open = false"]
             }
           ]
         }
@@ -189,7 +196,7 @@ static Sg.SceneGraph BuildScene()
         geometry: new Sg.GeometryProperties
         {
             Pose = Pose("world", 0.35, 1.05, -1.7),
-            Primitive = CylinderPrimitive(0.03, 0.16)
+            Primitive = CylinderPrimitive(0.03, 0.16, Sg.Axis.Unspecified)
         },
         semantic: StructFromJson("""
         {
@@ -203,13 +210,72 @@ static Sg.SceneGraph BuildScene()
         """),
         affordance: StructFromJson("""
         {
-          "affordances": [{ "action": "grasp", "actor": "human" }]
+          "interaction_regions": [
+            { "type": "grasp_region", "shape": "cylinder" }
+          ],
+          "affordances": [
+            { "action": "grasp", "actor": "human" },
+            {
+              "action": "turn",
+              "actor": "human",
+              "effects": ["door_01.functional.state.latched = false"]
+            }
+          ]
+        }
+        """));
+
+    AddNode(
+        scene,
+        "table_01",
+        "object",
+        "Table",
+        geometry: new Sg.GeometryProperties
+        {
+            Pose = Pose("world", 0.0, 0.75, 0.0),
+            Bounds = BoxBounds(1.2, 0.75, 0.8)
+        },
+        semantic: StructFromJson("""
+        {
+          "category": "table",
+          "attributes": ["furniture", "horizontal_surface"]
+        }
+        """),
+        affordance: StructFromJson("""
+        {
+          "affordances": [
+            {
+              "action": "place_object_on",
+              "actor": "human",
+              "interaction_regions": ["tabletop_01"]
+            }
+          ]
+        }
+        """));
+
+    AddNode(
+        scene,
+        "tabletop_01",
+        "region",
+        "Tabletop",
+        geometry: new Sg.GeometryProperties
+        {
+            Bounds = BoxBounds(1.2, 0.04, 0.8)
+        },
+        semantic: StructFromJson("""
+        {
+          "category": "support_surface"
+        }
+        """),
+        affordance: StructFromJson("""
+        {
+          "affordances": [{ "action": "support", "actor": "object" }]
         }
         """));
 
     AddEdge(scene, "edge_room_contains_door", "contains", "room_01", "door_01", Sg.Layer.Geometry);
+    AddEdge(scene, "edge_room_contains_table", "contains", "room_01", "table_01", Sg.Layer.Geometry);
     AddEdge(scene, "edge_handle_part_of_door", "part_of", "handle_01", "door_01", Sg.Layer.Semantic);
-    AddEdge(scene, "edge_handle_controls_door", "controls", "handle_01", "door_01", Sg.Layer.Functional);
+    AddEdge(scene, "edge_handle_controls_door_latch", "controls", "handle_01", "door_01", Sg.Layer.Functional);
     AddEdge(
         scene,
         "edge_door_affords_open",
@@ -222,10 +288,33 @@ static Sg.SceneGraph BuildScene()
           "action": "open"
         }
         """));
+    AddEdge(scene, "edge_tabletop_part_of_table", "part_of", "tabletop_01", "table_01", Sg.Layer.Semantic);
+    AddEdge(
+        scene,
+        "edge_tabletop_supports_objects",
+        "supports",
+        "tabletop_01",
+        "table_01",
+        Sg.Layer.Affordance,
+        StructFromJson("""
+        {
+          "action": "place_object_on"
+        }
+        """));
 
     scene.Layers["geometry"] = StructFromJson("""
     {
       "default_coordinate_space": "world"
+    }
+    """);
+    scene.Layers["functional"] = StructFromJson("""
+    {
+      "state_model": "open_world"
+    }
+    """);
+    scene.Layers["semantic"] = StructFromJson("""
+    {
+      "ontology": "proposal.local"
     }
     """);
     scene.Layers["affordance"] = StructFromJson("""
