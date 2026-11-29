@@ -1,0 +1,146 @@
+syntax = "proto3";
+
+package hexg.v1;
+
+import "google/protobuf/struct.proto";
+
+option csharp_namespace = "Hexg.V1";
+
+message SceneGraph {
+  Metadata metadata = 1;
+  repeated Node nodes = 2;
+  repeated Edge edges = 3;
+  google.protobuf.Struct extensions = 4;
+}
+
+message Metadata {
+  string name = 1;
+  string schema = 2;
+  string description = 3;
+  string version = 4;
+  string author = 5;
+  string created_at = 6;
+  string units = 7;
+  CoordinateSystem coordinate_system = 8;
+  string source = 9;
+  google.protobuf.Struct extensions = 10;
+}
+
+message CoordinateSystem {
+  Handedness handedness = 1;
+  Axis up_axis = 2;
+}
+
+message Node {
+  string id = 1;
+  string type = 2;
+  string name = 3;
+  Provenance provenance = 6;
+  GeometryProperties geometry = 1;
+  google.protobuf.Struct extensions = 7;
+}
+
+message Edge {
+  string id = 1;
+  string type = 2;
+  string name = 3;
+  string start = 3;
+  string end = 4;
+  Provenance provenance = 8;
+  google.protobuf.Struct extensions = 9;
+}
+
+message Provenance {
+  string source = 1;
+  string method = 2;
+  optional float confidence = 3; 
+}
+
+message GeometryProperties {
+  Pose pose = 1;
+  Bounds bounds = 2;
+  Primitive primitive = 3;
+  string mesh_uri = 4;
+  google.protobuf.Struct extensions = 15;
+}
+
+message Pose {
+  string frame_id = 1;
+  Transform transform = 2;
+}
+
+message Transform {
+  Vec3 translation = 1;
+  Quaternion rotation = 2;
+  Vec3 scale = 3;
+}
+
+message Vec3 {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+}
+
+message Quaternion {
+  double x = 1;
+  double y = 2;
+  double z = 3;
+  double w = 4;
+}
+
+message Bounds {
+  oneof shape {
+    BoxBounds box = 1;
+    SphereBounds sphere = 2;
+    CapsuleBounds capsule = 3;
+  }
+}
+
+message BoxBounds {
+  Vec3 size = 1;
+}
+
+message SphereBounds {
+  double radius = 1;
+}
+
+message CapsuleBounds {
+  double radius = 1;
+  double height = 2;
+  Axis axis = 3;
+}
+
+message Primitive {
+  oneof shape {
+    BoxPrimitive box = 1;
+    SpherePrimitive sphere = 2;
+    CylinderPrimitive cylinder = 3;
+  }
+}
+
+message BoxPrimitive {
+  Vec3 size = 1;
+}
+
+message SpherePrimitive {
+  double radius = 1;
+}
+
+message CylinderPrimitive {
+  double radius = 1;
+  double length = 2;
+  Axis axis = 3;
+}
+
+enum Handedness {
+  HANDEDNESS_UNSPECIFIED = 0;
+  HANDEDNESS_LEFT = 1;
+  HANDEDNESS_RIGHT = 2;
+}
+
+enum Axis {
+  AXIS_UNSPECIFIED = 0;
+  AXIS_X = 1;
+  AXIS_Y = 2;
+  AXIS_Z = 3;
+}
