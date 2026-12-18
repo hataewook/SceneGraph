@@ -24,6 +24,23 @@ message Metadata {
   CoordinateSystem coordinate_system = 8;
   string source = 9;
   google.protobuf.Struct extensions = 10;
+  repeated LayerDecl layers = 11;
+  // All image-space node observations in this snapshot share this grid.
+  ImageFrame image_frame = 12;
+}
+
+message ImageFrame {
+  string id = 1;
+  // Pixel dimensions of the source grid. Both are positive when known.
+  optional uint32 width = 2;
+  optional uint32 height = 3;
+  // URI of the source image when available.
+  string uri = 4;
+}
+
+message LayerDecl {
+  string name = 1;
+  int32 rank = 2;                          
 }
 
 message CoordinateSystem {
@@ -35,19 +52,45 @@ message Node {
   string id = 1;
   string type = 2;
   string name = 3;
-  Provenance provenance = 6;
-  GeometryProperties geometry = 1;
-  google.protobuf.Struct extensions = 7;
+  Provenance provenance = 4;
+  string layer = 5;                        
+  google.protobuf.Struct extensions = 6;
+  GeometryProperties geometry = 7;         
+  PhysicalProperties physical = 8;         
+  AffordanceProperties affordance = 9;     
 }
 
+// Edges may connect nodes in different layers. Only type "vertical" defines hierarchy:
+// start is the child in the lower layer and end is its parent in the higher layer.
+// Other relations apply to their stated endpoints; hierarchy does not propagate them.
+// [CHANGED] Every edge has a direction: start = the primary side, end = the secondary side,
+//           also for a link whose meaning does not depend on direction.
 message Edge {
   string id = 1;
   string type = 2;
   string name = 3;
-  string start = 3;
-  string end = 4;
+  string start = 4;
+  string end = 5;
+  // [NEW] Site references (2026-12-11). A site id is unique only in its node, so each one goes with start or end.
+  //   start_site: a Site.id in start.affordance.sites. end_site: a Site.id in end.affordance.sites.
+  //   Use them only on an edge whose view is VIEW_AFFORDANCE (sites are Affordance data).
+  //   Not set = the edge does not name a site at that end.
+  optional string start_site = 6;
+  optional string end_site = 7;
   Provenance provenance = 8;
   google.protobuf.Struct extensions = 9;
+  reserved 10;
+  reserved "quantities";
+  // Physical properties of the relation between start and end.
+  PhysicalProperties physical = 11;
+  View view = 15;                          // [NEW] assembly link -> VIEW_AFFORDANCE, contact -> VIEW_GEOMETRY
+}
+
+enum View {
+  VIEW_UNSPECIFIED = 0;
+  VIEW_GEOMETRY = 1;
+  VIEW_SEMANTIC = 2;
+  VIEW_AFFORDANCE = 3;
 }
 
 message Provenance {
@@ -56,11 +99,81 @@ message Provenance {
   optional float confidence = 3; 
 }
 
+
+message AffordanceProperties {
+  repeated string action = 1;     
+  repeated Site sites = 2;                 
+  View view = 14;                         // [NEW] V1. The view that this property group belongs to; the message type does not fix it
+  google.protobuf.Struct extensions = 15;  
+}
+
+message Site {
+  string id = 1;                           
+  string type = 2;                         
+  // [CHANGED] pose rules. G2 (b): one axis rule for every site; the connector rule is one case of it.
+  //   Frame: the local frame of the owner node.
+  //   Position: in metres. The scale of the owner node is already applied to the value.
+  //   Rotation: the actual orientation in the frame of the owner node. It is always orthonormal.
+  //   The axes are read in Metadata.coordinate_system.
+  //   Axis rule (every site): +Z points out of the node: the action direction, or the outward normal of a surface.
+  //     An actor or another node comes to the site along -Z. +Y is the twist reference about +Z.
+  //   type = "connector": two connected connectors have the same position, opposite +Z, and the same +Y.
+  Pose pose = 3;
+  // [NEW] G1. The extent of the site, for a region such as a grasp region or a support surface.
+  //   Empty = the site is a point.
+  //   Frame: the site frame (origin at Site.pose, same axes). Sizes in metres; the owner node's scale is already applied.
+  //   [CHANGED] The shape is centred on the origin of the site frame.
+  //   [CHANGED] A surface is a box with size.z = 0. It lies in the XY plane of the site frame; its outward normal is +Z.
+  Bounds shape = 4;
+  // [NEW] K2. The actions that happen at this site, for example "attach" on a connector.
+  //   Each value is also in AffordanceProperties.action. An action without a site is only in that list.
+  repeated string actions = 5;
+  google.protobuf.Struct extensions = 15;
+}
+
+message PhysicalProperties {
+  string material = 1;                     
+  repeated Quantity quantities = 2;        
+  Vec3 center_of_mass = 3;
+  reserved 4;
+  reserved "center_of_mass_observations";
+  View view = 14;                         // [NEW] V1. The view that this property group belongs to; the message type does not fix it
+  google.protobuf.Struct extensions = 15;  
+}
+
+message Quantity {
+  string label = 1;                       
+  string unit = 2;                       
+  optional double value = 3;             
+  optional double min = 4;               
+  optional double max = 5;
+  UnitFormat unit_format = 6;
+  reserved 7;
+  reserved "observations";
+}
+
+enum UnitFormat {
+  UNIT_FORMAT_UNSPECIFIED = 0;  // Also the default for previously written quantities.
+  UNIT_FORMAT_UCUM = 1;
+  UNIT_FORMAT_FREE_TEXT = 2;
+}
+
 message GeometryProperties {
   Pose pose = 1;
-  Bounds bounds = 2;
+  reserved 2;
+  reserved "bounds";
   Primitive primitive = 3;
   string mesh_uri = 4;
+  // External point geometry, including a cloud of Gaussian vertices.
+  string point_cloud_uri = 5;
+  // External Gaussian geometry of this object. The profile defines the asset format and URI base.
+  string gaussian_uri = 6;
+  // Axis-aligned boxes can coexist with a primitive and external geometry.
+  BoxBounds3D bounds_3d = 7;
+  BoxBounds2D bounds_2d = 8;
+  // External object mask on Metadata.image_frame. The profile defines encoding and URI base.
+  string mask_uri = 9;
+  View view = 14;                         // [NEW] V1. The view that this property group belongs to; the message type does not fix it
   google.protobuf.Struct extensions = 15;
 }
 
@@ -73,6 +186,11 @@ message Transform {
   Vec3 translation = 1;
   Quaternion rotation = 2;
   Vec3 scale = 3;
+}
+
+message Vec2 {
+  double x = 1;
+  double y = 2;
 }
 
 message Vec3 {
@@ -88,6 +206,23 @@ message Quaternion {
   double w = 4;
 }
 
+// Both corners and the box midpoint use the same coordinates. For each axis,
+// centroid = (min + max) / 2. The profile specifies the 3D frame and units.
+message BoxBounds3D {
+  Vec3 min = 1;
+  Vec3 max = 2;
+  Vec3 centroid = 3;
+}
+
+// Source pixels in Metadata.image_frame, origin at top left, x right, y down.
+// Include min, exclude max. The centroid is (min + max) / 2 on both axes.
+message BoxBounds2D {
+  Vec2 min = 1;
+  Vec2 max = 2;
+  Vec2 centroid = 3;
+}
+
+// Site-local interaction extents only. See Site.shape for the origin and units.
 message Bounds {
   oneof shape {
     BoxBounds box = 1;
@@ -115,6 +250,7 @@ message Primitive {
     BoxPrimitive box = 1;
     SpherePrimitive sphere = 2;
     CylinderPrimitive cylinder = 3;
+    CapsulePrimitive capsule = 4;
   }
 }
 
@@ -129,6 +265,12 @@ message SpherePrimitive {
 message CylinderPrimitive {
   double radius = 1;
   double length = 2;
+  Axis axis = 3;
+}
+
+message CapsulePrimitive {
+  double radius = 1;
+  double height = 2;
   Axis axis = 3;
 }
 

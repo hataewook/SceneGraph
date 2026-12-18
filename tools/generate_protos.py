@@ -21,7 +21,7 @@ def grpc_tools_include() -> Path | None:
     return Path(grpc_tools.__file__).resolve().parent / "_proto"
 
 
-def build_command(out_dir: Path, language: str) -> list[str]:
+def build_command(out_dir: Path, language: str, proto_file: Path = PROTO_FILE) -> list[str]:
     include_args = ["-I", str(PROTO_DIR)]
     grpc_include = grpc_tools_include()
     if grpc_include is not None:
@@ -65,7 +65,7 @@ def build_command(out_dir: Path, language: str) -> list[str]:
     else:
         raise ValueError(f"Unsupported language: {language}")
 
-    return compiler + include_args + out_args + [str(PROTO_FILE)]
+    return compiler + include_args + out_args + [str(proto_file)]
 
 
 def main() -> int:
@@ -83,12 +83,14 @@ def main() -> int:
         dest="languages",
         help="Language to generate. Can be passed multiple times. Defaults to all.",
     )
+    parser.add_argument("--schema", choices=["scenegraph", "hexg"], default="scenegraph",
+                        help="Schema in proto/ to compile (default: scenegraph).")
     args = parser.parse_args()
 
     languages = args.languages or ["python", "cpp", "csharp"]
     out_dir = args.out.resolve()
     for language in languages:
-        command = build_command(out_dir, language)
+        command = build_command(out_dir, language, PROTO_DIR / f"{args.schema}.proto")
         print("Running:", " ".join(command))
         subprocess.run(command, cwd=ROOT, check=True)
     return 0
